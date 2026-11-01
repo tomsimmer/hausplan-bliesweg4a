@@ -977,7 +977,7 @@ const MUELL_2026_DEFAULT = [
   {m:6,d:'23.07.',type:'Biomüll',    pid:null},
   {m:6,d:'29.07.',type:'Gelbe Tonne',pid:'deeg'},
   {m:6,d:'30.07.',type:'Restmüll',   pid:null},
-  {m:6,d:'03.08.',type:'Papiertonne',pid:'dunár'},
+  {m:7,d:'03.08.',type:'Papiertonne',pid:'dunár'},
   // August
   {m:7,d:'06.08.',type:'Restmüll',   pid:null},
   {m:7,d:'06.08.',type:'Biomüll',    pid:null},
@@ -1020,7 +1020,7 @@ const MUELL_2026_DEFAULT = [
   {m:10,d:'23.11.',type:'Papiertonne',pid:'dunár'},
   {m:10,d:'26.11.',type:'Restmüll',   pid:null},
   {m:10,d:'26.11.',type:'Biomüll',    pid:null},
-  {m:10,d:'02.12.',type:'Gelbe Tonne',pid:'ilgen'},
+  {m:11,d:'02.12.',type:'Gelbe Tonne',pid:'ilgen'},
   // Dezember
   {m:11,d:'03.12.',type:'Restmüll',   pid:null},
   {m:11,d:'10.12.',type:'Restmüll',   pid:null},
@@ -1091,7 +1091,16 @@ function getPutzData() {
 }
 
 function getMuellData() {
-  return muellDataByYear[ACTIVE_YEAR] || [];
+  // Das ausgeschriebene Datum ist maßgeblich, auch für gespeicherte Altbestände.
+  // Reihenfolge und Parteien bleiben erhalten, damit die Rotation stabil bleibt.
+  return (muellDataByYear[ACTIVE_YEAR] || []).map(e => {
+    const iso = muellIso(e);
+    return {
+      ...e,
+      m: Number(iso.slice(5, 7)) - 1,
+      d: `${iso.slice(8, 10)}.${iso.slice(5, 7)}.`
+    };
+  });
 }
 
 function availableMuellYears() {
@@ -1248,9 +1257,16 @@ function getKW(date = new Date()) {
   return Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
 }
 
-function muellIso(e) {
-  const day = String(parseInt(e.d, 10)).padStart(2, '0');
-  return `2026-${String(e.m + 1).padStart(2, '0')}-${day}`;
+function muellIso(e, year = ACTIVE_YEAR) {
+  const match = String(e.d || '').trim().match(/^(\d{1,2})\.(\d{1,2})\.$/);
+  if (!match) throw new Error(`Ungültiges Mülltermin-Datum: ${e.d}`);
+  const day = Number(match[1]);
+  const month = Number(match[2]);
+  const check = new Date(Date.UTC(year, month - 1, day));
+  if (check.getUTCFullYear() !== Number(year) || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day) {
+    throw new Error(`Ungültiges Mülltermin-Datum: ${e.d} (${year})`);
+  }
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
 function isActiveOn(p, iso) {
@@ -1632,7 +1648,7 @@ function renderMuellplan() {
       <div class="month-card">
         <div class="month-hdr">
           <span>${monthName}</span>
-          <span style="font-size:12px;color:var(--label2)">2026</span>
+          <span style="font-size:12px;color:var(--label2)">${ACTIVE_YEAR}</span>
         </div>
         ${rows}
       </div>
@@ -2148,7 +2164,7 @@ function buildPlanMonth(monthIndex, muellMap) {
   }).join('');
   return `
     <section class="doc-month">
-      <div class="doc-month-h"><span>${MONTHS[monthIndex]}</span><span>2026</span></div>
+      <div class="doc-month-h"><span>${MONTHS[monthIndex]}</span><span>${ACTIVE_YEAR}</span></div>
       <div class="doc-month-b">${rows}</div>
     </section>
   `;
@@ -2780,9 +2796,10 @@ function buildIcsEvents(kind) {
   if (kind === 'muell' || kind === 'all') {
     muellData.forEach((e, idx) => {
       if (!e.pid) return;
-      const iso = `${ACTIVE_YEAR}-${String(e.m + 1).padStart(2, '0')}-${String(parseInt(e.d, 10)).padStart(2, '0')}`;
+      const iso = muellIso(e);
       if (iso < today) return;
       const assignedId = muellMap.get(`m${idx}`);
+      if (filterPartyId && assignedId !== filterPartyId) return;
       const p = assignedId && P(assignedId);
       events.push({
         uid: `muell-${idx}-${iso}@hausplan-bliesweg4a`,
