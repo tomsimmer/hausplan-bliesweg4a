@@ -1,5 +1,5 @@
-const CACHE = 'hausplan-v14-winterdienst';
-const ASSETS = ['./','./index.html','./winterdienst.js?v=2026-2027-1','./manifest.json','./icons/icon-192.png','./icons/icon-512.png'];
+const CACHE = 'hausplan-v15-abfuhr2027';
+const ASSETS = ['./','./index.html','./winterdienst.js?v=2026-2027-1','./abfuhr2027.js?v=2027-1','./zke-abfuhrtermine-2027.pdf','./manifest.json','./icons/icon-192.png','./icons/icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)));
   self.skipWaiting();
@@ -13,15 +13,16 @@ self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (url.origin !== self.location.origin) return;
   const isPage = e.request.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname.endsWith('/');
+  function remember(res) {
+    if (res.ok) {
+      const clone = res.clone();
+      caches.open(CACHE).then(c => c.put(e.request, clone)).catch(() => {});
+    }
+    return res;
+  }
   if (isPage) {
-    e.respondWith(fetch(e.request).then(res => {
-      if (res.ok) caches.open(CACHE).then(c => c.put(e.request,res.clone())).catch(() => {});
-      return res;
-    }).catch(() => caches.match(e.request).then(r => r || caches.match('./index.html'))));
+    e.respondWith(fetch(e.request).then(remember).catch(() => caches.match(e.request).then(r => r || caches.match('./index.html'))));
     return;
   }
-  e.respondWith(caches.match(e.request).then(cached => cached || fetch(e.request).then(res => {
-    if (res.ok) caches.open(CACHE).then(c => c.put(e.request,res.clone())).catch(() => {});
-    return res;
-  })));
+  e.respondWith(caches.match(e.request).then(cached => cached || fetch(e.request).then(remember)));
 });
