@@ -13,7 +13,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<title>Hausplan 2026 – Bliesweg 4a</title>
+<title>Hausplan – Bliesweg 4a</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -471,6 +471,15 @@ select.btn option{color:#14213d}
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;transition-duration:.01ms!important}
 }
+/* Handy: alle Reiter sichtbar, Übersicht kompakt */
+@media (max-width:600px){
+  .tabs{flex-wrap:wrap;width:100%;border-radius:22px}
+  .tabs .tab{flex:1 1 auto;justify-content:center;padding:11px 10px}
+  .tab-pill{top:0;height:0}
+  #dashStatsGrid{grid-template-columns:1fr 1fr;gap:10px}
+  #dashStatsGrid .stat-card:nth-child(n+3){display:none}
+  #dashStatsGrid .stat-card{padding:14px}
+}
 </style>
 </head>
 <body>
@@ -793,6 +802,8 @@ select.btn option{color:#14213d}
   function move(){
     var a=tabs.querySelector('.tab.active'); if(!a) return;
     pill.style.width=a.offsetWidth+'px';
+    pill.style.top=a.offsetTop+'px';
+    pill.style.height=a.offsetHeight+'px';
     pill.style.transform='translateX('+a.offsetLeft+'px)';
     tabs.scrollTo({left:a.offsetLeft-(tabs.clientWidth-a.offsetWidth)/2,behavior:'smooth'});
   }
@@ -1061,7 +1072,6 @@ function mondayOfIsoWeek(year, week) {
 }
 
 function generatePutzForYear(year) {
-  const epoch = parseD(ROTATION_EPOCH_ISO);
   const entries = [];
   for (let w = 1; w <= 53; w++) {
     const monday = mondayOfIsoWeek(year, w);
@@ -1072,7 +1082,8 @@ function generatePutzForYear(year) {
     const sunday = new Date(monday);
     sunday.setUTCDate(sunday.getUTCDate() + 6);
     const mondayIso = dateToIso(monday);
-    const cycleIndex = Math.round((monday - epoch) / (1000 * 60 * 60 * 24 * 14));
+    // 26 gerade Kalenderwochen je Jahr; fortlaufend gezählt, damit am Jahreswechsel niemand übersprungen wird
+    const cycleIndex = (year - 2026) * 26 + kw / 2 - 1;
     const n = DEFAULT_ORDER.length;
     const pid = DEFAULT_ORDER[((cycleIndex % n) + n) % n];
     entries.push({
@@ -1393,11 +1404,11 @@ function assignDynamicStream(entries) {
 }
 
 function getResolvedPlans() {
-  const putzEntries = getPutzData().map((e, i) => ({
-    ...e,
-    _key: `p${i}`,
-    iso: e.iso
-  }));
+  const putzEntries = [];
+  for (let y = 2026; y < ACTIVE_YEAR; y++) {
+    generatePutzForYear(y).forEach((e, i) => putzEntries.push({ ...e, _key: `alt${y}-${i}` }));
+  }
+  getPutzData().forEach((e, i) => putzEntries.push({ ...e, _key: `p${i}` }));
 
   const muellEntries = getMuellData()
     .map((e, i) => e.pid ? { ...e, _key: `m${i}`, iso: muellIso(e) } : null)
@@ -1431,51 +1442,67 @@ function renderLegends() {
   });
 }
 
+// Führt fn für ein anderes Jahr aus und stellt die Auswahl wieder her
+function inYear(year, fn) {
+  const saved = ACTIVE_YEAR;
+  ACTIVE_YEAR = year;
+  try { return fn(); } finally { ACTIVE_YEAR = saved; }
+}
+
+// Im laufenden Jahr zählen auch Vorjahres- und Folgejahrtermine
+function upcomingYears() {
+  if (ACTIVE_YEAR !== new Date().getFullYear()) return [ACTIVE_YEAR];
+  return [ACTIVE_YEAR - 1, ACTIVE_YEAR, ACTIVE_YEAR + 1].filter(y => y >= 2026);
+}
+
 // ════════════════════════════════════════════════════════════════
 //  OVERVIEW
 // ════════════════════════════════════════════════════════════════
 
 function renderOverview() {
-  const { muellMap, putzMap } = getResolvedPlans();
   const today = todayIso();
   const putzData = getPutzData();
-  const muellData = getMuellData();
 
   // ── Hero (wiederverwendet week-banner Stil) ──
   const heroTitle = document.getElementById('dashHeroTitle');
   const heroSub = document.getElementById('dashHeroSub');
-  if (heroTitle) heroTitle.textContent = `KW ${getKW()} · ${ACTIVE_YEAR}`;
+  const thursday = parseD(today);
+  thursday.setDate(thursday.getDate() + 4 - (thursday.getDay() || 7));
+  if (heroTitle) heroTitle.textContent = `KW ${getKW()} · ${thursday.getFullYear()}`;
   if (heroSub) heroSub.textContent = `Stand ${fmt(today)} · ${visibleParties().length} aktive Mietparteien`;
 
+  // ── Alle Termine ab heute (auch über den Jahreswechsel) ──
+  const putzAll = [];
+  const upcomingMuell = [];
+  upcomingYears().forEach(year => inYear(year, () => {
+    const { muellMap, putzMap } = getResolvedPlans();
+    getPutzData().forEach((e, idx) => {
+      if (addDaysIso(e.iso, 6) < today) return;
+      putzAll.push({ ...e, resolvedId: putzMap.get(`p${idx}`) });
+    });
+    getMuellData().forEach((e, idx) => {
+      if (!e.pid) return;
+      const iso = muellIso(e);
+      const resolvedId = muellMap.get(`m${idx}`);
+      if (iso >= today && resolvedId) upcomingMuell.push({ ...e, iso, resolvedId });
+    });
+  }));
+  putzAll.sort((a, b) => a.iso.localeCompare(b.iso));
+  upcomingMuell.sort((a, b) => a.iso.localeCompare(b.iso));
+
   // ── Aktuelle / nächste Putzwoche ──
-  const currentPutz = putzData.find(s => today >= s.iso && today <= addDaysIso(s.iso, 6));
-  const nextPutz = putzData.find(s => s.iso > today);
+  const putz = putzAll[0];
   let putzVal = 'Keine Putzwoche';
   let putzSub = '';
   let putzColor = 'var(--blue)';
-  if (currentPutz) {
-    const idx = putzData.indexOf(currentPutz);
-    const pid = putzMap.get(`p${idx}`);
-    const p = pid && P(pid);
-    if (p) { putzVal = p.name; putzSub = `KW ${currentPutz.kw} · jetzt`; putzColor = p.color; }
-  } else if (nextPutz) {
-    const idx = putzData.indexOf(nextPutz);
-    const pid = putzMap.get(`p${idx}`);
-    const p = pid && P(pid);
-    if (p) { putzVal = p.name; putzSub = `ab ${fmt(nextPutz.iso)}`; putzColor = p.color; }
+  const putzParty = putz && putz.resolvedId && P(putz.resolvedId);
+  if (putzParty) {
+    putzVal = putzParty.name;
+    putzSub = putz.iso <= today ? `KW ${putz.kw} · jetzt` : `Putzen ab ${fmt(putz.iso)}`;
+    putzColor = putzParty.color;
   }
 
-  // ── Nächster Mülltermin (nur Zukunft) ──
-  const upcomingMuell = [];
-  muellData.forEach((e, idx) => {
-    if (!e.pid) return;
-    const iso = muellIso(e);
-    if (iso < today) return;
-    const resolvedId = muellMap.get(`m${idx}`);
-    if (!resolvedId) return;
-    upcomingMuell.push({ ...e, iso, resolvedId });
-  });
-  upcomingMuell.sort((a, b) => a.iso.localeCompare(b.iso));
+  // ── Nächster Mülltermin ──
   const nextMuell = upcomingMuell[0];
   let muellVal = 'Kein Termin';
   let muellSub = '';
@@ -1515,12 +1542,10 @@ function renderOverview() {
   // ── Zeitleiste (identische Klassen wie das urspruengliche upcoming-grid/.uc) ──
   const timelineItems = [];
 
-  putzData.forEach((e, idx) => {
+  putzAll.forEach(e => {
     if (e.iso < today) return;
-    const pid = putzMap.get(`p${idx}`);
-    const p = pid && P(pid);
-    if (!p) return;
-    timelineItems.push({ iso: e.iso, type: `Putzwoche KW ${e.kw}`, party: p.name, color: p.color });
+    const p = e.resolvedId && P(e.resolvedId);
+    if (p) timelineItems.push({ iso: e.iso, type: `Putzwoche KW ${e.kw}`, party: p.name, color: p.color });
   });
 
   upcomingMuell.forEach(e => {
@@ -2769,6 +2794,12 @@ function icsEscape(s) {
 function icsDate(iso) { return iso.replace(/-/g, ''); }
 
 function buildIcsEvents(kind) {
+  return upcomingYears()
+    .flatMap(year => inYear(year, () => buildIcsEventsForYear(kind)))
+    .sort((a, b) => a.start.localeCompare(b.start));
+}
+
+function buildIcsEventsForYear(kind) {
   const { putzMap, muellMap } = getResolvedPlans();
   const events = [];
   const putzData = getPutzData();
@@ -2778,7 +2809,7 @@ function buildIcsEvents(kind) {
 
   if (kind === 'putz' || kind === 'all') {
     putzData.forEach((e, idx) => {
-      if (e.iso < today) return;
+      if (addDaysIso(e.iso, 6) < today) return;
       const assignedId = putzMap.get(`p${idx}`);
       if (filterPartyId && assignedId !== filterPartyId) return;
       const p = assignedId && P(assignedId);
