@@ -71,7 +71,6 @@ body::before,body::after,.nav-title::before{display:none}
   .more-menu button{display:block;width:100%;text-align:left;padding:14px 18px;border:0;background:none;color:var(--label);font:inherit}
   .more-menu button+button{border-top:.5px solid var(--sep)}
 }
-@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
 /* Feinschliff */
 .stat-card::before,.stat-card::after{display:none}
@@ -86,3 +85,34 @@ body::before,body::after,.nav-title::before{display:none}
 :root[data-theme=dark]{color-scheme:dark}
 /* PDF-Export immer hell, auch wenn das Gerät dunkel eingestellt ist */
 :root .pdf-page{color-scheme:light;color:#1c1c1e;--bg:#f2f2f7;--surface:#fff;--surface2:#e9e9ee;--label:#1c1c1e;--label2:#5d5d63;--label3:#77777e;--sep:rgba(60,60,67,.14);--fill:rgba(118,118,128,.12);--card-b:transparent}
+
+/* Bedienung nach dem apple-design-Leitfaden */
+.btn:active,.tab:active,.more-menu button:active{transform:scale(.97);opacity:.75;transition:transform .1s ease-out,opacity .1s ease-out}
+.prow:active{background:var(--surface2);transition:none}
+.sec-title,#dashHero .wb-title{letter-spacing:-.022em;line-height:1.1}
+@media (max-width:720px){
+  .more-menu{transform-origin:calc(100% - 28px) 100%;transform:scale(.9);opacity:0;visibility:hidden;
+    transition:transform .25s cubic-bezier(.32,.72,0,1),opacity .2s,visibility 0s .25s}
+  .more-menu.open{transform:none;opacity:1;visibility:visible;transition-delay:0s}
+}
+@media (min-width:721px){.more-menu{display:none}}
+/* Dialoge kommen und gehen auf demselben Weg */
+.overlay,.overlay.open{display:flex;animation:none}
+.overlay{visibility:hidden;opacity:0;transition:opacity .28s,visibility 0s .35s}
+.overlay.open{visibility:visible;opacity:1;transition:opacity .28s,visibility 0s}
+.sheet{animation:none;transform:translateY(100%);transition:transform .35s cubic-bezier(.32,.72,0,1)}
+.overlay.open .sheet{transform:none}
+.sheet-handle,.sheet-title{touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+.sheet-handle{position:relative}
+.sheet-handle::after{content:"";position:absolute;inset:-14px -60px}
+@media (min-width:700px){.sheet{transform:translateY(24px)}}
+@media (prefers-reduced-motion:reduce){
+  *{animation:none!important}
+  .sheet,.more-menu,.tab-pill{transform:none;transition-property:opacity,visibility!important}
+  .btn:active,.tab:active{transform:none}
+}
+@media (prefers-reduced-transparency:reduce){
+  .nav,.tabs-wrap,.overlay{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+  .nav,.tabs-wrap{background:var(--bg)}
+}
+@media (prefers-contrast:more){:root:root{--label2:var(--label);--label3:var(--label);--sep:var(--label)}.nav,.tabs-wrap{background:var(--bg)}}

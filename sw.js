@@ -1,7 +1,7 @@
-const CACHE = 'hausplan-v18-design';
+const CACHE = 'hausplan-v19-fluid';
 const ASSETS = ['./','./index.html','./winterdienst.js?v=2026-2027-1','./abfuhr2027.js?v=2027-1','./zke-abfuhrtermine-2027.pdf','./manifest.json','./design.css','./design.js','./icons/icon-192.png','./icons/icon-512.png'];
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS.map(u => new Request(u, {cache:'reload'})))));
   self.skipWaiting();
 });
 self.addEventListener('activate', e => {
