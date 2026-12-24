@@ -1,5 +1,5 @@
-const CACHE = 'hausplan-v16-jahreswechsel';
-const ASSETS = ['./','./index.html','./winterdienst.js?v=2026-2027-1','./abfuhr2027.js?v=2027-1','./zke-abfuhrtermine-2027.pdf','./manifest.json','./icons/icon-192.png','./icons/icon-512.png'];
+const CACHE = 'hausplan-v18-design';
+const ASSETS = ['./','./index.html','./winterdienst.js?v=2026-2027-1','./abfuhr2027.js?v=2027-1','./zke-abfuhrtermine-2027.pdf','./manifest.json','./design.css','./design.js','./icons/icon-192.png','./icons/icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)));
   self.skipWaiting();

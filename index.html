@@ -9,7 +9,21 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Hausplan">
-<script>try{var __t=localStorage.getItem('hp-theme');if(__t)document.documentElement.setAttribute('data-theme',__t)}catch(e){}</script>
+<script>
+// Hell/Dunkel folgt dem Betriebssystem; der Mond-Knopf übersteuert nur bis zum nächsten Wechsel
+(function(){
+  var mq=window.matchMedia('(prefers-color-scheme: dark)');
+  function apply(){
+    var t=null; try{t=sessionStorage.getItem('hp-theme')}catch(e){}
+    var theme=t||(mq.matches?'dark':'light');
+    document.documentElement.setAttribute('data-theme',theme);
+    var m=document.querySelector('meta[name=theme-color]'); if(m) m.content=theme==='dark'?'#000000':'#f2f2f7';
+  }
+  apply();
+  var changed=function(){ try{sessionStorage.removeItem('hp-theme')}catch(e){} apply(); };
+  if(mq.addEventListener) mq.addEventListener('change',changed); else mq.addListener(changed);
+})();
+</script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
@@ -481,6 +495,7 @@ select.btn option{color:#14213d}
   #dashStatsGrid .stat-card{padding:14px}
 }
 </style>
+<link rel="stylesheet" href="design.css">
 </head>
 <body>
 
@@ -816,8 +831,8 @@ select.btn option{color:#14213d}
 function toggleTheme(){
   var h=document.documentElement, dark=h.getAttribute('data-theme')==='dark';
   h.setAttribute('data-theme',dark?'light':'dark');
-  var m=document.querySelector('meta[name=theme-color]'); if(m) m.content=dark?'#14213d':'#0c1220';
-  try{localStorage.setItem('hp-theme',dark?'light':'dark')}catch(e){}
+  var m=document.querySelector('meta[name=theme-color]'); if(m) m.content=dark?'#f2f2f7':'#000000';
+  try{sessionStorage.setItem('hp-theme',dark?'light':'dark')}catch(e){}
 }
 </script>
 <script>
@@ -1414,8 +1429,11 @@ function getResolvedPlans() {
     .map((e, i) => e.pid ? { ...e, _key: `m${i}`, iso: muellIso(e) } : null)
     .filter(Boolean);
 
+  // Vorjahre zählen nur für die Reihenfolge, nicht für Statistik und Anzeige
+  const putzMap = new Map([...assignDynamicStream(putzEntries)].filter(([key]) => key.startsWith('p')));
+
   return {
-    putzMap: assignDynamicStream(putzEntries),
+    putzMap,
     muellMap: assignDynamicStream(muellEntries)
   };
 }
@@ -1564,7 +1582,7 @@ function renderOverview() {
       const day = d ? String(d.getDate()).padStart(2, '0') : '--';
       const monLabel = d ? `${MONTHS[d.getMonth()]} ${d.getFullYear()}` : '';
       return `
-        <div class="uc" style="border-top-color:${item.color}">
+        <div class="uc" style="--party:${item.color}">
           <div class="uc-day" style="color:${item.color}">${day}</div>
           <div class="uc-month">${monLabel}</div>
           <div class="uc-type">${esc(item.type)}</div>
@@ -2901,6 +2919,7 @@ updateAuthUI();
 
 <script src="winterdienst.js?v=2026-2027-1"></script>
 <script src="abfuhr2027.js?v=2027-1"></script>
+<script src="design.js"></script>
 </body>
 </html>
 
