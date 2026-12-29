@@ -106,12 +106,15 @@
   alarmSelect.addEventListener('change', function () { alarm = alarmSelect.value; write(ALARM, alarm); });
 
   var file = buildIcsFile;
-  buildIcsFile = function (kind) {
-    var text = file(kind);
+  buildIcsFile = function (kind, range) {
+    var text = file(kind, range);
     if (alarm === 'keine') return text;
     var block = ['BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Hausplan Erinnerung',
       'TRIGGER:' + (alarm === 'morgens' ? 'PT7H' : '-PT6H'), 'END:VALARM', 'END:VEVENT'].join('\r\n');
-    return text.replace(/^END:VEVENT/gm, block);
+    // Reine Abholtermine (Restmüll, Biomüll) bleiben ohne Erinnerung
+    return text.replace(/^BEGIN:VEVENT[\s\S]*?^END:VEVENT/gm, function (ev) {
+      return /^UID:abfuhr-/m.test(ev) ? ev : ev.replace(/END:VEVENT$/, function () { return block; });
+    });
   };
 
   var open = openIcsModal;

@@ -495,7 +495,7 @@ select.btn option{color:#14213d}
   #dashStatsGrid .stat-card{padding:14px}
 }
 </style>
-<link rel="stylesheet" href="design.css?v=26">
+<link rel="stylesheet" href="design.css?v=27">
 <link rel="stylesheet" href="photos.css?v=26">
 </head>
 <body>
@@ -747,20 +747,39 @@ select.btn option{color:#14213d}
         </select>
         <div class="f-hint">Wähle deine Mietpartei, um nur deine eigenen Putz-Termine zu exportieren – oder lasse "Alle Termine" stehen für den vollständigen Plan.</div>
       </div>
+      <div class="f-section">
+        <div class="f-section-lbl">Zeitraum</div>
+        <div class="ics-presets">
+          <button type="button" class="btn btn-fill btn-sm" onclick="setIcsRange(3)">3 Monate</button>
+          <button type="button" class="btn btn-fill btn-sm" onclick="setIcsRange(6)">6 Monate</button>
+          <button type="button" class="btn btn-fill btn-sm" id="icsRangeAll" onclick="setIcsRange()">Alles</button>
+        </div>
+        <div class="f-row ics-range">
+          <div>
+            <label class="f-lbl" for="icsFrom">Von</label>
+            <input class="f-in" id="icsFrom" type="date" oninput="updateIcsRangeHint()"/>
+          </div>
+          <div>
+            <label class="f-lbl" for="icsTo">Bis einschließlich</label>
+            <input class="f-in" id="icsTo" type="date" oninput="updateIcsRangeHint()"/>
+          </div>
+        </div>
+        <div class="f-hint" id="icsRangeHint" role="status"></div>
+      </div>
       <div class="f-section-lbl">Was möchtest du exportieren?</div>
       <div class="parties-list" style="max-width:100%">
         <div class="prow" onclick="downloadIcs('putz')" style="cursor:pointer">
           <div class="avatar" style="background:var(--blue)">🧹</div>
           <div class="pinfo">
             <div class="pname">Putzplan Treppenhaus</div>
-            <div class="pdetail">Nur zukünftige Termine, ggf. gefiltert auf deine Auswahl oben</div>
+            <div class="pdetail">Putzwochen, ggf. gefiltert auf deine Auswahl oben</div>
           </div>
         </div>
         <div class="prow" onclick="downloadIcs('muell')" style="cursor:pointer">
           <div class="avatar" style="background:var(--orange)">🗑️</div>
           <div class="pinfo">
             <div class="pname">Mülltonnenplan</div>
-            <div class="pdetail">Nur zukünftige Termine (Gelbe Tonne &amp; Papiertonne) mit zuständiger Partei</div>
+            <div class="pdetail">Gelbe Tonne &amp; Papiertonne zum Rausstellen, dazu Restmüll (schwarze Tonne) &amp; Biomüll als Info</div>
           </div>
         </div>
         <div class="prow" onclick="downloadIcs('all')" style="cursor:pointer">
@@ -771,7 +790,7 @@ select.btn option{color:#14213d}
           </div>
         </div>
       </div>
-      <div class="f-hint">Vergangene Termine werden nicht exportiert. Die .ics-Datei kann in Apple Kalender, Google Kalender oder Outlook importiert werden.</div>
+      <div class="f-hint">Restmüll und Biomüll werden automatisch abgeholt und stehen nur zur Info im Kalender, ohne Erinnerung. Vergangene Termine werden nicht exportiert. Die .ics-Datei kann in Apple Kalender, Google Kalender oder Outlook importiert werden.</div>
     </div>
     <div class="sheet-foot">
       <button class="btn btn-fill" onclick="closeIcsModal()">Schließen</button>
@@ -2812,11 +2831,22 @@ function icsEscape(s) {
 }
 function icsDate(iso) { return iso.replace(/-/g, ''); }
 
-function buildIcsEvents(kind) {
-  return upcomingYears()
+// range = {from, to} (beide einschließlich); ohne range alle kommenden Termine
+function buildIcsEvents(kind, range) {
+  return (range ? rangeYears(range) : upcomingYears())
     .flatMap(year => inYear(year, () => buildIcsEventsForYear(kind)))
+    .filter(ev => inIcsRange(ev, range))
     .sort((a, b) => a.start.localeCompare(b.start));
 }
+
+// Das Vorjahr zählt mit, weil eine Putzwoche über den Jahreswechsel laufen kann
+function rangeYears(range) {
+  const years = [];
+  for (let y = Math.max(2026, Number(range.from.slice(0, 4)) - 1); y <= Number(range.to.slice(0, 4)); y++) years.push(y);
+  return years;
+}
+// Zeiträume, die nur teilweise im Bereich liegen, gehören dazu (ev.end ist der Tag danach)
+function inIcsRange(ev, range) { return !range || (ev.start <= range.to && ev.end > range.from); }
 
 function buildIcsEventsForYear(kind) {
   const { putzMap, muellMap } = getResolvedPlans();
@@ -2844,6 +2874,27 @@ function buildIcsEventsForYear(kind) {
   }
 
   if (kind === 'muell' || kind === 'all') {
+    // Restmüll und Biomüll holt die ZKE ohne Rausstellen ab: nur zur Info, je Tag ein Eintrag.
+    // Eigenes UID-Präfix, damit sie nicht als Dienst einer Partei gelten.
+    if (filterPartyId !== 'winter:gerusa') {
+      const pickups = new Map();
+      muellData.forEach(e => {
+        if (e.type !== 'Restmüll' && e.type !== 'Biomüll') return;
+        const iso = muellIso(e);
+        if (iso < today) return;
+        const day = pickups.get(iso) || { types: [], holiday: false };
+        day.types.push(e.type === 'Restmüll' ? 'Restmüll (schwarze Tonne)' : e.type);
+        day.holiday = day.holiday || !!e.f;
+        pickups.set(iso, day);
+      });
+      pickups.forEach((day, iso) => events.push({
+        uid: `abfuhr-${iso}@hausplan-bliesweg4a`,
+        start: iso,
+        end: addDaysIso(iso, 1),
+        summary: `Abholung: ${day.types.join(' + ')}`,
+        desc: `Nur zur Info · wird automatisch abgeholt, nicht rausstellen${day.holiday ? ' · Feiertagsabweichung' : ''}`
+      }));
+    }
     muellData.forEach((e, idx) => {
       if (!e.pid) return;
       const iso = muellIso(e);
@@ -2864,8 +2915,8 @@ function buildIcsEventsForYear(kind) {
   return events;
 }
 
-function buildIcsFile(kind) {
-  const events = buildIcsEvents(kind);
+function buildIcsFile(kind, range) {
+  const events = buildIcsEvents(kind, range);
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Hausplan Bliesweg 4a//DE', 'CALSCALE:GREGORIAN'];
   events.forEach(ev => {
     lines.push('BEGIN:VEVENT');
@@ -2881,28 +2932,75 @@ function buildIcsFile(kind) {
   return lines.join('\r\n');
 }
 
+// Letztes Jahr, für das Abfuhrtermine vorliegen
+function lastIcsYear() { return Math.max(ACTIVE_YEAR, new Date().getFullYear(), ...availableMuellYears()); }
+
+function setIcsRange(months) {
+  const today = todayIso();
+  const fromEl = document.getElementById('icsFrom');
+  const toEl = document.getElementById('icsTo');
+  fromEl.min = toEl.min = today;
+  fromEl.max = toEl.max = `${lastIcsYear() + 5}-12-31`;
+  if (months) {
+    const from = getIcsRange() ? fromEl.value : today;
+    const [y, m, d] = from.split('-').map(Number);
+    const lastDay = new Date(y, m - 1 + months + 1, 0).getDate();
+    fromEl.value = from;
+    toEl.value = addDaysIso(dateToIso(new Date(y, m - 1 + months, Math.min(d, lastDay))), -1);
+  } else {
+    const yearStart = `${ACTIVE_YEAR}-01-01`;
+    fromEl.value = yearStart > today ? yearStart : today;
+    toEl.value = `${lastIcsYear()}-12-31`;
+  }
+  updateIcsRangeHint();
+}
+
+function getIcsRange() {
+  const fromEl = document.getElementById('icsFrom');
+  const toEl = document.getElementById('icsTo');
+  if (!fromEl.value || !toEl.value || !fromEl.checkValidity() || !toEl.checkValidity() || fromEl.value > toEl.value) return null;
+  return { from: fromEl.value, to: toEl.value };
+}
+
+function updateIcsRangeHint() {
+  const hint = document.getElementById('icsRangeHint');
+  const range = getIcsRange();
+  const dataYear = Math.max(...availableMuellYears());
+  hint.style.color = range ? '' : 'var(--red)';
+  hint.textContent = !range
+    ? 'Bitte einen gültigen Zeitraum ab heute wählen. „Bis“ darf nicht vor „Von“ liegen.'
+    : Number(range.to.slice(0, 4)) > dataYear
+      ? `Abfuhrtermine liegen bisher nur bis Ende ${dataYear} vor.`
+      : 'Putzwochen und Winterdienste, die nur teilweise im Zeitraum liegen, werden mit exportiert.';
+}
+
 function openIcsModal() {
   renderIcsPartySelect();
+  document.getElementById('icsRangeAll').textContent = `Alles bis Ende ${lastIcsYear()}`;
+  setIcsRange();
   document.getElementById('icsOverlay').classList.add('open');
 }
 function closeIcsModal() { document.getElementById('icsOverlay').classList.remove('open'); }
 
 function downloadIcs(kind) {
-  const eventCount = buildIcsEvents(kind).length;
+  const range = getIcsRange();
+  if (!range) { showToast('Bitte einen gültigen Zeitraum wählen'); return; }
+  const eventCount = buildIcsEvents(kind, range).length;
   if (!eventCount) {
-    showToast('Keine zukünftigen Termine zum Exportieren gefunden');
+    showToast('Keine Termine in diesem Zeitraum gefunden');
     return;
   }
-  const content = buildIcsFile(kind);
+  const content = buildIcsFile(kind, range);
   const blob = new Blob([content], { type: 'text/calendar;charset=utf-8' });
-  const filename = kind === 'putz' ? `putzplan-${ACTIVE_YEAR}.ics` : kind === 'muell' ? `muelltonnenplan-${ACTIVE_YEAR}.ics` : `hausplan-${ACTIVE_YEAR}-komplett.ics`;
+  const span = `${range.from}_bis_${range.to}`;
+  const filename = kind === 'putz' ? `putzplan-${span}.ics` : kind === 'muell' ? `muelltonnenplan-${span}.ics` : `hausplan-${span}-komplett.ics`;
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url; a.download = filename;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
   closeIcsModal();
-  showToast(`${eventCount} zukünftige Termine exportiert`);
+  showToast(`${eventCount} ${eventCount === 1 ? 'Termin' : 'Termine'} exportiert`);
 }
 
 document.getElementById('loginOverlay').addEventListener('click', e => { if (e.target === e.currentTarget) closeLoginModal(); });
@@ -2918,10 +3016,10 @@ renderAll();
 updateAuthUI();
 </script>
 
-<script src="winterdienst.js?v=2026-2027-1"></script>
+<script src="winterdienst.js?v=2026-2027-2"></script>
 <script src="abfuhr2027.js?v=2027-1"></script>
 <script src="design.js?v=26"></script>
-<script src="wohnung.js?v=26"></script>
+<script src="wohnung.js?v=27"></script>
 </body>
 </html>
 

@@ -116,18 +116,18 @@
     return personKey(P(value)) || '__not_in_winter__';
   }
   const oldEvents=buildIcsEvents;
-  buildIcsEvents=function(kind){
-    const existing=oldEvents(kind);
+  buildIcsEvents=function(kind,range){
+    const existing=oldEvents(kind,range);
     if(kind!=='winter' && kind!=='all') return existing;
-    return [...existing,...calendarEvents(periods,today(),selectedFilter()).map(ev=>{
+    return [...existing,...calendarEvents(periods,today(),selectedFilter()).filter(ev=>inIcsRange(ev,range)).map(ev=>{
       const period=periods.find(p=>ev.uid.includes('-'+p.id+'@'));
       return {...ev,summary:`Winterdienst – ${personInfo(period.person).name}`};
     })].sort((a,b)=>a.start.localeCompare(b.start));
   };
   const oldIcsFile=buildIcsFile;
-  buildIcsFile=function(kind){
+  buildIcsFile=function(kind,range){
     const encoder=new TextEncoder();
-    return oldIcsFile(kind).split('\r\n').map(line=>{
+    return oldIcsFile(kind,range).split('\r\n').map(line=>{
       const lines=[];let current='',bytes=0;
       for(const char of line){
         const size=encoder.encode(char).length;
@@ -146,7 +146,7 @@
     if(selected==='winter:gerusa') select.value=selected;
   };
   const modalList=document.querySelector('#icsOverlay .parties-list');
-  if(modalList){const button=document.createElement('button');button.type='button';button.className='btn btn-fill';button.style.cssText='width:100%;margin-bottom:12px;min-height:48px';button.textContent='Winterdienst · gesamte Turnuszeiträume';button.onclick=()=>downloadWinter();modalList.appendChild(button);}
+  if(modalList){const button=document.createElement('button');button.type='button';button.className='btn btn-fill';button.style.cssText='width:100%;margin-bottom:12px;min-height:48px';button.textContent='Nur Winterdienst';button.onclick=()=>downloadWinter();modalList.appendChild(button);}
   const allTitle=document.querySelector('#icsOverlay [onclick="downloadIcs(\'all\')"] .pname');
   if(allTitle) allTitle.textContent='Alle Dienste';
   const allDetail=document.querySelector('#icsOverlay [onclick="downloadIcs(\'all\')"] .pdetail');
@@ -156,8 +156,10 @@
   async function downloadWinter(){
     if(exportBusy)return;exportBusy=true;
     try{
-      if(!buildIcsEvents('winter').length){showToast('Keine laufenden oder zukünftigen Winterdiensttermine für diese Auswahl');return;}
-      const blob=new Blob([buildIcsFile('winter')],{type:'text/calendar;charset=utf-8'}),url=URL.createObjectURL(blob);
+      const range=getIcsRange();
+      if(!range){showToast('Bitte einen gültigen Zeitraum wählen');return;}
+      if(!buildIcsEvents('winter',range).length){showToast('Keine Winterdiensttermine für diese Auswahl');return;}
+      const blob=new Blob([buildIcsFile('winter',range)],{type:'text/calendar;charset=utf-8'}),url=URL.createObjectURL(blob);
       const a=document.createElement('a');a.href=url;a.download='winterdienst-2026-2027.ics';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),4000);closeIcsModal();
       showToast('Winterdienst-Kalender exportiert');
     }finally{exportBusy=false;}

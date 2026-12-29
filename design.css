@@ -215,3 +215,7 @@ body{background-image:none}
 .nav-title{flex:1 0 auto;margin-right:auto;background:none;box-shadow:none;padding:0;color:var(--label);font-size:21px;font-weight:800;letter-spacing:-.025em}
 .nav-title::before,.nav-title::after{display:none}
 @media (max-width:480px){.nav-title{font-size:21px;max-width:none}}
+
+/* Zeitraum im Kalenderexport */
+.ics-presets{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.f-row.ics-range{grid-template-columns:repeat(2,minmax(0,1fr))}
