@@ -3,15 +3,23 @@ name: Deploy PWA to GitHub Pages
 on:
   push:
     branches: [ main ]
+  # Kalender-Abo (hausplan.ics) regelmäßig mit dem Stand aus Firestore abgleichen
+  schedule:
+    - cron: '17,47 * * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
   pages: write
   id-token: write
+  actions: write
 
 concurrency:
   group: "pages"
-  cancel-in-progress: true
+  cancel-in-progress: false
+
+env:
+  SITE: https://tomsimmer.github.io/hausplan-bliesweg4a
 
 jobs:
   deploy:
@@ -19,15 +27,42 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Kalender erzeugen
+        id: ics
+        run: |
+          npm install --silent --no-save --prefix . puppeteer-core@24
+          if ! node tools/export-ics.mjs hausplan.ics; then
+            # Ein App-Update soll nicht am Kalender scheitern: dann den letzten Stand behalten
+            [ "$GITHUB_EVENT_NAME" = push ] || exit 1
+            echo "::warning::Kalender-Export fehlgeschlagen, letzter Stand bleibt"
+            curl -fsS "$SITE/hausplan.ics" -o hausplan.ics || rm -f hausplan.ics
+          fi
+          rm -rf node_modules package.json package-lock.json
+          if [ -f hausplan.ics ]; then echo "$GITHUB_SHA $(sha256sum < hausplan.ics | cut -d' ' -f1)" > hausplan-stand.txt; fi
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && curl -fsS "$SITE/hausplan-stand.txt?$GITHUB_RUN_ID" | cmp -s - hausplan-stand.txt; then
+            echo "neu=nein" >> "$GITHUB_OUTPUT"
+          else
+            echo "neu=ja" >> "$GITHUB_OUTPUT"
+          fi
       - name: Setup Pages
+        if: steps.ics.outputs.neu == 'ja'
         uses: actions/configure-pages@v4
       - name: Upload artifact
+        if: steps.ics.outputs.neu == 'ja'
         uses: actions/upload-pages-artifact@v3
         with:
           path: '.'
       - name: Deploy to GitHub Pages
+        if: steps.ics.outputs.neu == 'ja'
         id: deployment
         uses: actions/deploy-pages@v4
+      - name: Zeitplan aktiv halten
+        # GitHub schaltet Zeitpläne nach 60 Tagen ohne Änderung am Repo sonst ab
+        if: github.event_name == 'schedule'
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/deploy.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}
